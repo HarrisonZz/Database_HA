@@ -1,0 +1,54 @@
+version: '3.8'
+
+services:
+  # --------------------
+  # 1. 主節點 (Primary)
+  # --------------------
+  primary:
+    image: postgres:14
+    container_name: primary
+    hostname: primary
+    # 📝 環境變數：
+    environment:
+      - POSTGRES_USER=admin
+      - POSTGRES_PASSWORD=admin_password
+      - POSTGRES_DB=app_db
+      # 這是 pg_basebackup 需要的，允許 replica 連線
+      - POSTGRES_HOST_AUTH_METHOD=trust 
+    ports:
+      - "5432:5432" # 讓我們可以從本機連線到 Primary
+    volumes:
+      - ./data/primary:/var/lib/postgresql/data
+    command:
+       - "sh"
+       - "-c" 
+       - |
+         echo 'host replication all 0.0.0.0/0 trust' >> /var/lib/postgresql/data/pg_hba.conf 
+         exec gosu postgres postgres
+    networks:
+      - pg_net
+
+  # --------------------
+  # 2. 備援節點 (Replica)
+  # --------------------
+  replica:
+    image: postgres:14
+    container_name: replica
+    hostname: replica
+    ports:
+      - "5433:5432" # 讓本機的 5433 連到 replica (避免與 5432 衝突)
+    volumes:
+      # 綁定到 ./data/replica/
+      - ./data/replica:/var/lib/postgresql/data
+      # 💡 重點：把本地的腳本掛載到容器內
+      - ./scripts/init-replica.sh:/scripts/init-replica.sh
+    entrypoint: ["/scripts/init-replica.sh"] # 執行那個腳本
+    depends_on:
+      - primary # 確保 primary 先啟動 (但不保證 primary 已 "就緒")
+    networks:
+      - pg_net
+
+
+networks:
+  pg_net:
+    driver: bridge
